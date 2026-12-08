@@ -2,7 +2,8 @@
 // Reads GEMINI_API_KEY from Vercel environment variables.
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
-const FALLBACK_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"];
+// Known free-tier-friendly models go FIRST. Auto-discovered ones are only a backup.
+const PREFERRED_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
 
 const SYSTEM_PROMPT = `You turn a vague client request into a clear project brief.
 
@@ -64,7 +65,7 @@ async function discoverModels(key) {
         (m) =>
           (m.supportedGenerationMethods || []).includes("generateContent") &&
           /flash/i.test(m.name) &&
-          !/(image|tts|live|audio|embedding|vision|robotics|computer)/i.test(m.name)
+          !/(image|tts|live|audio|embedding|vision|robotics|computer|omni)/i.test(m.name)
       )
       .map((m) => m.name.replace(/^models\//, ""));
 
@@ -142,20 +143,37 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: "Request is too long (max 4000 characters)." });
   }
 
-  const discovered = await discoverModels(key);
-  const models = [...new Set([...discovered, ...FALLBACK_MODELS])];
-
   const errors = [];
-  for (const model of models) {
-    try {
-      const brief = await callGemini(model, key, userText);
-      return res.status(200).json(brief);
-    } catch (e) {
-      errors.push(e.message);
+  const tried = new Set();
+
+  async function attempt(model) {
+    if (tried.has(model)) return null;
+    tried.add(model);
+    for (let i = 0; i < 2; i++) {
+      try {
+        return await callGemini(model, key, userText);
+      } catch (e) {
+        errors.push(e.message);
+        // Retry once only when the model is busy (503); otherwise move on.
+        if (!/\(503\)/.test(e.message)) break;
+        await new Promise((r) => setTimeout(r, 1200));
+      }
     }
+    return null;
+  }
+
+  for (const model of PREFERRED_MODELS) {
+    const brief = await attempt(model);
+    if (brief) return res.status(200).json(brief);
+  }
+
+  const discovered = await discoverModels(key);
+  for (const model of discovered.slice(0, 3)) {
+    const brief = await attempt(model);
+    if (brief) return res.status(200).json(brief);
   }
 
   return res
     .status(502)
-    .json({ error: "AI service error: " + errors.slice(0, 3).join(" | ") });
+    .json({ error: "AI service error: " + errors.slice(-3).join(" | ") });
 };
