@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefReady</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#14213d;--muted:#5b6679;--line:#dde3ec;--ok:#1f7a4d;--ok-bg:#e6f4ec;--warn:#9a6700;--warn-bg:#fff4d6;--ask:#1d4ed8;--ask-bg:#e8efff;--btn:#14213d}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1624;--card:#18223a;--ink:#eef2fa;--muted:#9aa6bd;--line:#2a3652;--ok:#6fd3a0;--ok-bg:#16322a;--warn:#f1c35c;--warn-bg:#3a3117;--ask:#8fb0ff;--ask-bg:#1c2a52;--btn:#eef2fa}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:2rem;margin:8px 0 4px}
+p.sub{color:var(--muted);margin:0 0 20px;font-family:system-ui,sans-serif;font-size:.95rem}
+textarea{width:100%;min-height:130px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 18px;font-family:system-ui,sans-serif}
+button{font:600 .95rem system-ui,sans-serif;border-radius:8px;border:1px solid var(--line);padding:10px 14px;cursor:pointer;background:var(--card);color:var(--ink)}
+button.primary{background:var(--btn);color:var(--bg);border-color:var(--btn)}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--ask);outline-offset:2px}
+button:disabled{opacity:.6;cursor:wait}
+.ex{font-weight:400;font-size:.85rem}
+#err{color:#b42318;font-family:system-ui,sans-serif;margin:8px 0}
+section.res{border-left:5px solid;border-radius:8px;padding:14px 16px;margin:14px 0;background:var(--card)}
+section.res h2{font-size:1.1rem;margin:0 0 8px}
+section.res ul{margin:0;padding-left:20px}
+section.res li{margin:6px 0}
+.ok{border-color:var(--ok)}.ok h2{color:var(--ok)}
+.warn{border-color:var(--warn)}.warn h2{color:var(--warn)}
+.ask{border-color:var(--ask)}.ask h2{color:var(--ask)}
+.why{color:var(--muted);font-size:.9rem}
+.sum{font-size:1.05rem;margin:14px 0}
+.empty{color:var(--muted);font-style:italic}
+</style>
+</head>
+<body>
+<main>
+  <h1>BriefReady</h1>
+  <p class="sub">Paste a vague client request. Get a clear brief: what is confirmed, what is missing, and what to ask next.</p>
+
+  <label for="req" class="sub">Client request</label>
+  <textarea id="req" placeholder="e.g. Hi, I need a website for my bakery. Something modern. Need it soon."></textarea>
+
+  <div class="row">
+    <button class="primary" id="go">Generate brief</button>
+    <button class="ex" data-ex="Hi, I need a website for my bakery. Something modern. Need it soon.">Example: bakery site</button>
+    <button class="ex" data-ex="We want an app like Uber but for dog walking. Our budget is flexible.">Example: dog-walking app</button>
+    <button class="ex" data-ex="Can you make our dashboard better? People say it's confusing.">Example: dashboard</button>
+  </div>
+
+  <div id="err" role="alert"></div>
+  <div id="out" aria-live="polite"></div>
+  <div class="row" id="copyrow" hidden><button id="copy">Copy brief</button></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let lastText = "";
+
+document.querySelectorAll("[data-ex]").forEach((b) =>
+  b.addEventListener("click", () => { $("req").value = b.dataset.ex; $("req").focus(); })
+);
+
+function list(items, render) {
+  if (!items || !items.length) return '<p class="empty">Nothing found.</p>';
+  return "<ul>" + items.map((i) => "<li>" + render(i) + "</li>").join("") + "</ul>";
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function show(b) {
+  $("out").innerHTML =
+    '<p class="sum"><strong>Summary:</strong> ' + esc(b.summary) + "</p>" +
+    '<section class="res ok"><h2>Confirmed requirements</h2>' + list(b.confirmed, esc) + "</section>" +
+    '<section class="res warn"><h2>Missing details</h2>' +
+      list(b.missing, (m) => "<strong>" + esc(m.item) + '</strong><br><span class="why">' + esc(m.why) + "</span>") + "</section>" +
+    '<section class="res ask"><h2>Questions for the client</h2>' + list(b.questions, esc) + "</section>";
+
+  lastText =
+    "PROJECT BRIEF\n\nSummary: " + (b.summary || "") +
+    "\n\nCONFIRMED\n" + (b.confirmed || []).map((x) => "- " + x).join("\n") +
+    "\n\nMISSING\n" + (b.missing || []).map((m) => "- " + m.item + " (" + m.why + ")").join("\n") +
+    "\n\nQUESTIONS FOR THE CLIENT\n" + (b.questions || []).map((q, i) => (i + 1) + ". " + q).join("\n");
+  $("copyrow").hidden = false;
+}
+
+$("go").addEventListener("click", async () => {
+  const text = $("req").value.trim();
+  $("err").textContent = ""; $("out").innerHTML = ""; $("copyrow").hidden = true;
+  if (text.length < 5) { $("err").textContent = "Enter a client request first."; return; }
+  $("go").disabled = true; $("go").textContent = "Generating...";
+  try {
+    const r = await fetch("/api/brief", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request: text }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Something went wrong.");
+    show(data);
+  } catch (e) {
+    $("err").textContent = e.message || "Could not generate a brief. Try again.";
+  } finally {
+    $("go").disabled = false; $("go").textContent = "Generate brief";
+  }
+});
+
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(lastText); $("copy").textContent = "Copied"; }
+  catch (e) { $("copy").textContent = "Copy failed"; }
+  setTimeout(() => ($("copy").textContent = "Copy brief"), 1500);
+});
+</script>
+</body>
+</html>
