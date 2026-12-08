@@ -1,55 +1,130 @@
-// Vercel serverless function: POST /api/brief  { request: "vague client text" }
-// Needs env var ANTHROPIC_API_KEY (set it in Vercel project settings, never in code).
+// api/brief.js - Vercel serverless function (Gemini version)
+// Reads GEMINI_API_KEY from Vercel environment variables.
 
-const SYSTEM = `You turn vague client project requests into clear project briefs.
-Return ONLY valid JSON, no markdown, with exactly this shape:
-{
-  "summary": "one-sentence plain-language summary of what the client wants",
-  "confirmed": ["requirements the client explicitly stated"],
-  "missing": [{"item": "detail that is absent or unclear", "why": "why it matters for the project"}],
-  "questions": ["specific question to ask the client, ordered by importance"]
-}
+const MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+
+const SYSTEM_PROMPT = `You turn a vague client request into a clear project brief.
+
 Rules:
-- "confirmed" must only contain things the client actually said. Never invent or assume requirements.
-- "missing" covers things like goal, audience, scope, budget, timeline, platform, content, branding, success criteria, constraints.
-- Write 5-8 "questions". Each must be concrete, answerable, and non-leading.
-- If the request is too short or not a project request, still return the JSON with empty "confirmed" and questions that find out what is needed.`;
+- Only list as "confirmed" what the client explicitly said. Never invent requirements.
+- "missing" are important details the client did not state. For each, explain briefly why it matters.
+- "questions" are specific, polite questions to ask the client to fill the gaps.
+- Keep every item short and concrete.
 
-export default async function handler(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "Use POST" });
+Respond with ONLY a JSON object, no markdown, no extra text, in exactly this shape:
+{
+  "summary": "one or two sentence summary of what the client wants",
+  "confirmed_requirements": ["..."],
+  "missing_details": [{"detail": "...", "why_it_matters": "..."}],
+  "questions": ["..."]
+}`;
 
-  const text = String((req.body && req.body.request) || "").trim();
-  if (text.length < 5) return res.status(400).json({ error: "Please enter a client request." });
-  if (text.length > 4000) return res.status(400).json({ error: "Request is too long (max 4000 characters)." });
-  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ error: "Server is missing ANTHROPIC_API_KEY." });
-
-  try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": process.env.ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-5-5",
-        max_tokens: 1200,
-        system: SYSTEM,
-        messages: [{ role: "user", content: "Client request:\n" + text }],
-      }),
-    });
-
-    if (!r.ok) {
-      const detail = await r.text();
-      return res.status(502).json({ error: "AI service error (" + r.status + ").", detail: detail.slice(0, 300) });
-    }
-
-    const data = await r.json();
-    const raw = (data.content || []).map((b) => b.text || "").join("");
-    const clean = raw.replace(/```json|```/g, "").trim();
-    const brief = JSON.parse(clean);
-    return res.status(200).json(brief);
-  } catch (e) {
-    return res.status(500).json({ error: "Could not generate a brief. Try again." });
-  }
+function cleanJson(text) {
+  return String(text || "")
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
 }
+
+function toArray(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function validate(data) {
+  const out = {
+    summary: typeof data.summary === "string" ? data.summary : "",
+    confirmed_requirements: toArray(data.confirmed_requirements).map(String),
+    missing_details: toArray(data.missing_details).map((m) =>
+      typeof m === "string"
+        ? { detail: m, why_it_matters: "" }
+        : {
+            detail: String(m.detail || ""),
+            why_it_matters: String(m.why_it_matters || ""),
+          }
+    ),
+    questions: toArray(data.questions).map(String),
+  };
+  if (!out.summary && !out.questions.length) {
+    throw new Error("AI returned an empty brief");
+  }
+  return out;
+}
+
+async function callGemini(model, key, userText) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: "Client request:\n" + userText }] }],
+      generationConfig: {
+        temperature: 0.3,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`${model} failed (${resp.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const json = await resp.json();
+  const text =
+    json.candidates &&
+    json.candidates[0] &&
+    json.candidates[0].content &&
+    json.candidates[0].content.parts &&
+    json.candidates[0].content.parts.map((p) => p.text || "").join("");
+
+  if (!text) throw new Error(`${model} returned no text`);
+  return validate(JSON.parse(cleanJson(text)));
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Use POST" });
+  }
+
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    return res.status(500).json({ error: "Server is missing GEMINI_API_KEY." });
+  }
+
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch (e) {
+      body = {};
+    }
+  }
+  body = body || {};
+
+  const userText = String(
+    body.request || body.text || body.input || body.message || ""
+  ).trim();
+
+  if (!userText) {
+    return res.status(400).json({ error: "Please enter a client request." });
+  }
+  if (userText.length > 4000) {
+    return res.status(400).json({ error: "Request is too long (max 4000 characters)." });
+  }
+
+  let lastError = "Unknown error";
+  for (const model of MODELS) {
+    try {
+      const brief = await callGemini(model, key, userText);
+      return res.status(200).json(brief);
+    } catch (e) {
+      lastError = e.message;
+    }
+  }
+
+  return res.status(502).json({ error: "AI service error: " + lastError });
+};
