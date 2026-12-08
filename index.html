@@ -1,115 +1,179 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BriefReady</title>
 <style>
-:root{--bg:#f6f8fb;--card:#fff;--ink:#14213d;--muted:#5b6679;--line:#dde3ec;--ok:#1f7a4d;--ok-bg:#e6f4ec;--warn:#9a6700;--warn-bg:#fff4d6;--ask:#1d4ed8;--ask-bg:#e8efff;--btn:#14213d}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1624;--card:#18223a;--ink:#eef2fa;--muted:#9aa6bd;--line:#2a3652;--ok:#6fd3a0;--ok-bg:#16322a;--warn:#f1c35c;--warn-bg:#3a3117;--ask:#8fb0ff;--ask-bg:#1c2a52;--btn:#eef2fa}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Times New Roman",serif}
-main{max-width:720px;margin:0 auto;padding:24px 16px 64px}
-h1{font-size:2rem;margin:8px 0 4px}
-p.sub{color:var(--muted);margin:0 0 20px;font-family:system-ui,sans-serif;font-size:.95rem}
-textarea{width:100%;min-height:130px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;resize:vertical}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 18px;font-family:system-ui,sans-serif}
-button{font:600 .95rem system-ui,sans-serif;border-radius:8px;border:1px solid var(--line);padding:10px 14px;cursor:pointer;background:var(--card);color:var(--ink)}
-button.primary{background:var(--btn);color:var(--bg);border-color:var(--btn)}
-button:focus-visible,textarea:focus-visible{outline:3px solid var(--ask);outline-offset:2px}
-button:disabled{opacity:.6;cursor:wait}
-.ex{font-weight:400;font-size:.85rem}
-#err{color:#b42318;font-family:system-ui,sans-serif;margin:8px 0}
-section.res{border-left:5px solid;border-radius:8px;padding:14px 16px;margin:14px 0;background:var(--card)}
-section.res h2{font-size:1.1rem;margin:0 0 8px}
-section.res ul{margin:0;padding-left:20px}
-section.res li{margin:6px 0}
-.ok{border-color:var(--ok)}.ok h2{color:var(--ok)}
-.warn{border-color:var(--warn)}.warn h2{color:var(--warn)}
-.ask{border-color:var(--ask)}.ask h2{color:var(--ask)}
-.why{color:var(--muted);font-size:.9rem}
-.sum{font-size:1.05rem;margin:14px 0}
-.empty{color:var(--muted);font-style:italic}
+  :root { --bg:#f6f7fb; --card:#ffffff; --text:#1c2333; --muted:#5d667a; --accent:#3b5bdb; --border:#dfe3ee; --warn:#b45309; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12141c; --card:#1b1f2b; --text:#e8ebf4; --muted:#9aa3b8; --accent:#7c93ff; --border:#2c3244; --warn:#f59e0b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; line-height:1.5; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { margin:0 0 4px; font-size:1.8rem; }
+  .tag { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+  textarea { width:100%; min-height:120px; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; resize:vertical; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center; }
+  button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); padding:8px 12px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .label { color:var(--muted); font-size:.85rem; margin-top:12px; }
+  h2 { font-size:1.05rem; margin:0 0 8px; }
+  ul { margin:0; padding-left:20px; }
+  li { margin-bottom:6px; }
+  .why { color:var(--muted); font-size:.92rem; }
+  .none { color:var(--muted); font-style:italic; }
+  .error { color:#c0392b; border-color:#c0392b; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <main>
   <h1>BriefReady</h1>
-  <p class="sub">Paste a vague client request. Get a clear brief: what is confirmed, what is missing, and what to ask next.</p>
+  <p class="tag">Paste a vague client request. Get a clear brief with confirmed requirements, missing details and questions to ask.</p>
 
-  <label for="req" class="sub">Client request</label>
-  <textarea id="req" placeholder="e.g. Hi, I need a website for my bakery. Something modern. Need it soon."></textarea>
-
-  <div class="row">
-    <button class="primary" id="go">Generate brief</button>
-    <button class="ex" data-ex="Hi, I need a website for my bakery. Something modern. Need it soon.">Example: bakery site</button>
-    <button class="ex" data-ex="We want an app like Uber but for dog walking. Our budget is flexible.">Example: dog-walking app</button>
-    <button class="ex" data-ex="Can you make our dashboard better? People say it's confusing.">Example: dashboard</button>
+  <div class="card">
+    <textarea id="req" placeholder="e.g. I need a website for my bakery, ASAP."></textarea>
+    <div class="label">Try an example:</div>
+    <div class="row" id="examples"></div>
+    <div class="row">
+      <button class="primary" id="go">Generate brief</button>
+      <span id="status" class="why"></span>
+    </div>
   </div>
 
-  <div id="err" role="alert"></div>
-  <div id="out" aria-live="polite"></div>
-  <div class="row" id="copyrow" hidden><button id="copy">Copy brief</button></div>
+  <div id="error" class="card error" hidden></div>
+
+  <div id="result" hidden>
+    <div class="card"><h2>Summary</h2><p id="summary" style="margin:0"></p></div>
+    <div class="card"><h2>Confirmed requirements</h2><div id="confirmed"></div></div>
+    <div class="card"><h2>Missing details</h2><div id="missing"></div></div>
+    <div class="card"><h2>Questions for the client</h2><div id="questions"></div></div>
+    <button id="copy">Copy brief</button>
+  </div>
 </main>
 
 <script>
-const $ = (id) => document.getElementById(id);
-let lastText = "";
+(function () {
+  var EXAMPLES = [
+    "I need a website for my bakery, ASAP.",
+    "We want an app like Uber but for dog walkers.",
+    "Can you make our company look more modern online? Budget is flexible."
+  ];
 
-document.querySelectorAll("[data-ex]").forEach((b) =>
-  b.addEventListener("click", () => { $("req").value = b.dataset.ex; $("req").focus(); })
-);
+  var req = document.getElementById("req");
+  var go = document.getElementById("go");
+  var statusEl = document.getElementById("status");
+  var errorEl = document.getElementById("error");
+  var resultEl = document.getElementById("result");
+  var current = null;
 
-function list(items, render) {
-  if (!items || !items.length) return '<p class="empty">Nothing found.</p>';
-  return "<ul>" + items.map((i) => "<li>" + render(i) + "</li>").join("") + "</ul>";
-}
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
+  EXAMPLES.forEach(function (text, i) {
+    var b = document.createElement("button");
+    b.textContent = "Example " + (i + 1);
+    b.title = text;
+    b.addEventListener("click", function () { req.value = text; });
+    document.getElementById("examples").appendChild(b);
+  });
 
-function show(b) {
-  $("out").innerHTML =
-    '<p class="sum"><strong>Summary:</strong> ' + esc(b.summary) + "</p>" +
-    '<section class="res ok"><h2>Confirmed requirements</h2>' + list(b.confirmed, esc) + "</section>" +
-    '<section class="res warn"><h2>Missing details</h2>' +
-      list(b.missing, (m) => "<strong>" + esc(m.item) + '</strong><br><span class="why">' + esc(m.why) + "</span>") + "</section>" +
-    '<section class="res ask"><h2>Questions for the client</h2>' + list(b.questions, esc) + "</section>";
-
-  lastText =
-    "PROJECT BRIEF\n\nSummary: " + (b.summary || "") +
-    "\n\nCONFIRMED\n" + (b.confirmed || []).map((x) => "- " + x).join("\n") +
-    "\n\nMISSING\n" + (b.missing || []).map((m) => "- " + m.item + " (" + m.why + ")").join("\n") +
-    "\n\nQUESTIONS FOR THE CLIENT\n" + (b.questions || []).map((q, i) => (i + 1) + ". " + q).join("\n");
-  $("copyrow").hidden = false;
-}
-
-$("go").addEventListener("click", async () => {
-  const text = $("req").value.trim();
-  $("err").textContent = ""; $("out").innerHTML = ""; $("copyrow").hidden = true;
-  if (text.length < 5) { $("err").textContent = "Enter a client request first."; return; }
-  $("go").disabled = true; $("go").textContent = "Generating...";
-  try {
-    const r = await fetch("/api/brief", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request: text }),
+  function fillList(id, items, renderItem) {
+    var box = document.getElementById(id);
+    box.innerHTML = "";
+    if (!items || !items.length) {
+      var p = document.createElement("p");
+      p.className = "none";
+      p.style.margin = "0";
+      p.textContent = "Nothing found.";
+      box.appendChild(p);
+      return;
+    }
+    var ul = document.createElement("ul");
+    items.forEach(function (it) {
+      var li = document.createElement("li");
+      renderItem(li, it);
+      ul.appendChild(li);
     });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || "Something went wrong.");
-    show(data);
-  } catch (e) {
-    $("err").textContent = e.message || "Could not generate a brief. Try again.";
-  } finally {
-    $("go").disabled = false; $("go").textContent = "Generate brief";
+    box.appendChild(ul);
   }
-});
 
-$("copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(lastText); $("copy").textContent = "Copied"; }
-  catch (e) { $("copy").textContent = "Copy failed"; }
-  setTimeout(() => ($("copy").textContent = "Copy brief"), 1500);
-});
+  function render(d) {
+    document.getElementById("summary").textContent = d.summary || "";
+    fillList("confirmed", d.confirmed_requirements, function (li, t) { li.textContent = t; });
+    fillList("missing", d.missing_details, function (li, m) {
+      var s = document.createElement("strong");
+      s.textContent = m.detail;
+      li.appendChild(s);
+      if (m.why_it_matters) {
+        var w = document.createElement("div");
+        w.className = "why";
+        w.textContent = "Why it matters: " + m.why_it_matters;
+        li.appendChild(w);
+      }
+    });
+    fillList("questions", d.questions, function (li, t) { li.textContent = t; });
+    resultEl.hidden = false;
+  }
+
+  go.addEventListener("click", function () {
+    var text = req.value.trim();
+    errorEl.hidden = true;
+    if (!text) {
+      errorEl.textContent = "Please paste a client request first.";
+      errorEl.hidden = false;
+      return;
+    }
+    go.disabled = true;
+    statusEl.textContent = "Working on it...";
+    resultEl.hidden = true;
+
+    fetch("/api/brief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: text })
+    })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, body: j }; });
+      })
+      .then(function (res) {
+        if (!res.ok) throw new Error(res.body.error || "Something went wrong.");
+        current = res.body;
+        render(current);
+      })
+      .catch(function (e) {
+        errorEl.textContent = e.message;
+        errorEl.hidden = false;
+      })
+      .then(function () {
+        go.disabled = false;
+        statusEl.textContent = "";
+      });
+  });
+
+  document.getElementById("copy").addEventListener("click", function () {
+    if (!current) return;
+    var lines = [];
+    lines.push("SUMMARY", current.summary || "", "");
+    lines.push("CONFIRMED REQUIREMENTS");
+    (current.confirmed_requirements || []).forEach(function (t) { lines.push("- " + t); });
+    lines.push("", "MISSING DETAILS");
+    (current.missing_details || []).forEach(function (m) {
+      lines.push("- " + m.detail + (m.why_it_matters ? " (" + m.why_it_matters + ")" : ""));
+    });
+    lines.push("", "QUESTIONS FOR THE CLIENT");
+    (current.questions || []).forEach(function (t) { lines.push("- " + t); });
+    var out = lines.join("\n");
+    var btn = this;
+    function done() { btn.textContent = "Copied!"; setTimeout(function () { btn.textContent = "Copy brief"; }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(out).then(done, function () { window.prompt("Copy the brief:", out); });
+    } else {
+      window.prompt("Copy the brief:", out);
+    }
+  });
+})();
 </script>
 </body>
 </html>
