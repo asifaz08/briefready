@@ -1,179 +1,245 @@
-// api/brief.js - Vercel serverless function (Gemini version, auto model discovery)
-// Reads GEMINI_API_KEY from Vercel environment variables.
+
+// BriefReady Round 3 - Gemini backend
+// Keeps GEMINI_API_KEY secure on the server.
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
-// Known free-tier-friendly models go FIRST. Auto-discovered ones are only a backup.
-const PREFERRED_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+const MODELS = [
+  "gemini-2.5-flash",
+  "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash"
+];
 
-const SYSTEM_PROMPT = `You turn a vague client request into a clear project brief.
+const VAGUE_TERMS = [
+  "user-friendly",
+  "user friendly",
+  "fast",
+  "quick",
+  "modern",
+  "modern design",
+  "easy to use",
+  "intuitive",
+  "attractive",
+  "professional",
+  "responsive",
+  "complete functionality",
+  "high quality",
+  "scalable",
+  "secure",
+  "affordable",
+  "ASAP"
+];
 
-Rules:
-- Only list as "confirmed" what the client explicitly said. Never invent requirements.
-- "missing" are important details the client did not state. For each, explain briefly why it matters.
-- "questions" are specific, polite questions to ask the client to fill the gaps.
-- Keep every item short and concrete.
+function findVagueTerms(request) {
+  const found = [];
+  const lower = request.toLowerCase();
 
-Respond with ONLY a JSON object, no markdown, no extra text, in exactly this shape:
-{
-  "summary": "one or two sentence summary of what the client wants",
-  "confirmed_requirements": ["..."],
-  "missing_details": [{"detail": "...", "why_it_matters": "..."}],
-  "questions": ["..."]
-}`;
+  for (const term of VAGUE_TERMS) {
+    const index = lower.indexOf(term.toLowerCase());
+    if (index !== -1) {
+      const quote = request.slice(index, index + term.length);
+      found.push({
+        term: quote,
+        explanation: `"${quote}" needs a measurable or specific definition.`,
+        question: `What exactly do you mean by "${quote}"? Please provide a specific expectation or example.`
+      });
+    }
+  }
+  return found;
+}
 
-function cleanJson(text) {
-  return String(text || "")
+function cleanJson(value) {
+  return String(value || "")
     .replace(/```json/gi, "")
     .replace(/```/g, "")
     .trim();
 }
 
-function toArray(v) {
-  return Array.isArray(v) ? v : [];
-}
+function validate(data, request) {
+  const confirmed = Array.isArray(data.confirmed_requirements)
+    ? data.confirmed_requirements
+    : [];
 
-function validate(data) {
-  const out = {
-    summary: typeof data.summary === "string" ? data.summary : "",
-    confirmed_requirements: toArray(data.confirmed_requirements).map(String),
-    missing_details: toArray(data.missing_details).map((m) =>
-      typeof m === "string"
-        ? { detail: m, why_it_matters: "" }
-        : {
-            detail: String(m.detail || ""),
-            why_it_matters: String(m.why_it_matters || ""),
-          }
-    ),
-    questions: toArray(data.questions).map(String),
+  const unclear = Array.isArray(data.unclear_requirements)
+    ? data.unclear_requirements
+    : [];
+
+  const missing = Array.isArray(data.missing_details)
+    ? data.missing_details
+    : [];
+
+  const vague = findVagueTerms(request);
+
+  // Verify every supporting quote against the original request.
+  function verify(item, status) {
+    const quote = String(item.evidence_quote || "").trim();
+    const valid = quote && request.includes(quote);
+
+    return {
+      requirement: String(item.requirement || item.detail || ""),
+      status: valid ? status : "Unclear",
+      evidence_quote: valid ? quote : "",
+      reason: valid
+        ? String(item.reason || "")
+        : "No exact supporting quote was verified in the original request."
+    };
+  }
+
+  const requirements = [
+    ...confirmed.map(item => verify(item, "Confirmed")),
+    ...unclear.map(item => verify(item, "Unclear")),
+    ...missing.map(item => ({
+      requirement: String(item.detail || item.requirement || ""),
+      status: "Missing",
+      evidence_quote: "",
+      reason: String(item.why_it_matters || item.reason || "Not specified in the client request.")
+    }))
+  ];
+
+  return {
+    summary: String(data.summary || ""),
+    requirements,
+    confirmed_requirements: requirements
+      .filter(item => item.status === "Confirmed"),
+    unclear_requirements: requirements
+      .filter(item => item.status === "Unclear"),
+    missing_details: missing.map(item => ({
+      detail: String(item.detail || item.requirement || ""),
+      why_it_matters: String(item.why_it_matters || "")
+    })),
+    vague_terms: vague,
+    questions: [
+      ...(Array.isArray(data.questions) ? data.questions.map(String) : []),
+      ...vague.map(item => item.question)
+    ]
   };
-  if (!out.summary && !out.questions.length) {
-    throw new Error("AI returned an empty brief");
-  }
-  return out;
 }
 
-// Ask Google which models this key can actually use, so we never rely on stale names.
-async function discoverModels(key) {
-  try {
-    const resp = await fetch(`${API}/models?pageSize=200`, {
-      headers: { "x-goog-api-key": key },
-    });
-    if (!resp.ok) return [];
-    const json = await resp.json();
-    const names = (json.models || [])
-      .filter(
-        (m) =>
-          (m.supportedGenerationMethods || []).includes("generateContent") &&
-          /flash/i.test(m.name) &&
-          !/(image|tts|live|audio|embedding|vision|robotics|computer|omni)/i.test(m.name)
-      )
-      .map((m) => m.name.replace(/^models\//, ""));
+async function callGemini(model, key, request) {
+  const systemPrompt = `
+You are BriefReady, a careful project requirement analyst.
 
-    const stable = names.filter((n) => !/(preview|exp)/i.test(n));
-    const rest = names.filter((n) => /(preview|exp)/i.test(n));
-    const byNewest = (a, b) => b.localeCompare(a, undefined, { numeric: true });
-    return [...stable.sort(byNewest), ...rest.sort(byNewest)].slice(0, 5);
-  } catch (e) {
-    return [];
-  }
+Analyze the client's original request.
+
+Return ONLY valid JSON in this exact structure:
+{
+  "summary": "Short project summary",
+  "confirmed_requirements": [
+    {
+      "requirement": "Requirement",
+      "evidence_quote": "Exact copied words from client request",
+      "reason": "Why these words confirm it"
+    }
+  ],
+  "unclear_requirements": [
+    {
+      "requirement": "Requirement",
+      "evidence_quote": "Exact copied words from client request, if available",
+      "reason": "What remains ambiguous"
+    }
+  ],
+  "missing_details": [
+    {
+      "detail": "Unspecified detail",
+      "why_it_matters": "Why it matters"
+    }
+  ],
+  "questions": ["Specific questions for the client"]
 }
 
-async function callGemini(model, key, userText) {
-  const resp = await fetch(`${API}/models/${model}:generateContent`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": key,
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: "Client request:\n" + userText }] }],
-      generationConfig: {
-        temperature: 0.3,
-        responseMimeType: "application/json",
+Rules:
+- Never invent client requirements.
+- Evidence quotes must be exact and copied from the request.
+- Do not mark a requirement Confirmed without direct evidence.
+- Vague expressions should be treated as Unclear when their meaning is not defined.
+- Missing details must not have fabricated evidence.
+- Keep everything concise.
+`;
+
+  const response = await fetch(
+    `${API}/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
       },
-    }),
-  });
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemPrompt }]
+        },
+        contents: [{
+          role: "user",
+          parts: [{ text: "Original client request:\n" + request }]
+        }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json"
+        }
+      })
+    }
+  );
 
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`${model} (${resp.status}): ${errText.replace(/\s+/g, " ").slice(0, 160)}`);
+  if (!response.ok) {
+    throw new Error(`Gemini error: ${response.status}`);
   }
 
-  const json = await resp.json();
-  const parts =
-    json.candidates &&
-    json.candidates[0] &&
-    json.candidates[0].content &&
-    json.candidates[0].content.parts;
-  const text = parts && parts.map((p) => p.text || "").join("");
+  const result = await response.json();
+  const parts = result.candidates?.[0]?.content?.parts || [];
+  const output = parts.map(part => part.text || "").join("");
 
-  if (!text) throw new Error(`${model}: returned no text`);
-  return validate(JSON.parse(cleanJson(text)));
+  if (!output) throw new Error("AI returned an empty response.");
+
+  return validate(JSON.parse(cleanJson(output)), request);
 }
 
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Use POST" });
+    return res.status(405).json({ error: "Use POST." });
   }
 
   const key = process.env.GEMINI_API_KEY;
   if (!key) {
-    return res.status(500).json({ error: "Server is missing GEMINI_API_KEY." });
+    return res.status(500).json({
+      error: "Server is missing GEMINI_API_KEY."
+    });
   }
 
-  let body = req.body;
+  let body = req.body || {};
   if (typeof body === "string") {
     try {
       body = JSON.parse(body);
-    } catch (e) {
-      body = {};
+    } catch {
+      return res.status(400).json({ error: "Invalid request format." });
     }
   }
-  body = body || {};
 
-  const userText = String(
-    body.request || body.text || body.input || body.message || ""
-  ).trim();
+  const request = String(body.request || "").trim();
 
-  if (!userText) {
-    return res.status(400).json({ error: "Please enter a client request." });
+  if (!request) {
+    return res.status(400).json({
+      error: "Please enter a client request."
+    });
   }
-  if (userText.length > 4000) {
-    return res.status(400).json({ error: "Request is too long (max 4000 characters)." });
+
+  if (request.length > 4000) {
+    return res.status(400).json({
+      error: "Request is too long. Maximum 4000 characters."
+    });
   }
 
   const errors = [];
-  const tried = new Set();
 
-  async function attempt(model) {
-    if (tried.has(model)) return null;
-    tried.add(model);
-    for (let i = 0; i < 2; i++) {
-      try {
-        return await callGemini(model, key, userText);
-      } catch (e) {
-        errors.push(e.message);
-        // Retry once only when the model is busy (503); otherwise move on.
-        if (!/\(503\)/.test(e.message)) break;
-        await new Promise((r) => setTimeout(r, 1200));
-      }
+  for (const model of MODELS) {
+    try {
+      const result = await callGemini(model, key, request);
+      return res.status(200).json(result);
+    } catch (error) {
+      errors.push(error.message);
     }
-    return null;
   }
 
-  for (const model of PREFERRED_MODELS) {
-    const brief = await attempt(model);
-    if (brief) return res.status(200).json(brief);
-  }
-
-  const discovered = await discoverModels(key);
-  for (const model of discovered.slice(0, 3)) {
-    const brief = await attempt(model);
-    if (brief) return res.status(200).json(brief);
-  }
-
-  return res
-    .status(502)
-    .json({ error: "AI service error: " + errors.slice(-3).join(" | ") });
+  return res.status(502).json({
+    error: "AI service is temporarily unavailable. Please try again."
+  });
 };
