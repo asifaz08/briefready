@@ -11,11 +11,8 @@ const {
 
 const send = (res, code, body) => res.status(code).json(body);
 
-// Normalize model name.
-const normalizeModel = m => {
-  const v = String(m || '').trim().replace(/^models\//, '');
-  return /^[A-Za-z0-9._-]+$/.test(v) ? v : '';
-};
+// Fixed Gemini model
+const MODEL = 'gemini-3.5-flash-lite';
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -31,19 +28,22 @@ module.exports = async function handler(req, res) {
     try {
       body = JSON.parse(body);
     } catch {
-      return send(res, 400, { error: 'Malformed JSON body.' });
+      return send(res, 400, {
+        error: 'Malformed JSON body.'
+      });
     }
   }
 
   const bad = validateInput(body);
   if (bad) return send(res, 400, { error: bad });
 
+  // API key stays in Vercel Environment Variables
   const key = process.env.GEMINI_API_KEY;
-  const model = normalizeModel(process.env.GEMINI_MODEL);
+  const model = MODEL;
 
-  if (!key || !model) {
+  if (!key) {
     return send(res, 500, {
-      error: 'Server is not configured (GEMINI_API_KEY / GEMINI_MODEL).'
+      error: 'Server is not configured (GEMINI_API_KEY).'
     });
   }
 
@@ -212,5 +212,3 @@ module.exports = async function handler(req, res) {
     clearTimeout(timer);
   }
 };
-
-module.exports.normalizeModel = normalizeModel;
