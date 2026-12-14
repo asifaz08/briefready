@@ -128,16 +128,13 @@ test('clarification: original analysis untouched, confirmation required, answers
     /^Client-confirmed/
   );
 
-  // Unconfirmed question remains pending.
   assert.deepStrictEqual(
     B.pending(p),
     ['How fast?', 'Budget?']
   );
 
-  // Confirmed requirement is resolved; unconfirmed one remains open.
   assert.strictEqual(B.unresolved(p).length, 0);
 
-  // Confirming the question resolves it.
   p.answers['How fast?'].confirmed = true;
 
   assert.deepStrictEqual(B.pending(p), ['Budget?']);
@@ -233,7 +230,7 @@ const call = async (f, body = { request: SRC }) => {
   }
 };
 
-test('api: model prefix normalised, title/client sent, rate limit, blocked, empty, malformed', async () => {
+test('api: fixed model, title/client sent, rate limit, blocked, empty, malformed', async () => {
   process.env.GEMINI_API_KEY = 'K';
   process.env.GEMINI_MODEL = 'models/some-model';
 
@@ -268,12 +265,12 @@ test('api: model prefix normalised, title/client sent, rate limit, blocked, empt
   assert.strictEqual(r.code, 200);
 
   assert.ok(
-    url.includes('/models/some-model:generateContent') &&
+    url.includes('/models/gemini-3.5-flash-lite:generateContent') &&
     !url.includes('models/models')
   );
 
   assert.ok(sent.contents[0].parts[0].text.includes('MyShop'));
-  assert.strictEqual(r.body.meta.model, 'some-model');
+  assert.strictEqual(r.body.meta.model, 'gemini-3.5-flash-lite');
 
   assert.strictEqual(
     (await call(async () => ({
@@ -322,12 +319,14 @@ test('api: model prefix normalised, title/client sent, rate limit, blocked, empt
     502
   );
 
+  // The fixed model must ignore environment overrides.
   process.env.GEMINI_MODEL = 'bad model!';
 
-  assert.strictEqual(
-    (await call(gem(ok))).code,
-    500
-  );
+  r = await call(gem(ok));
+  assert.strictEqual(r.code, 200);
+  assert.strictEqual(r.body.meta.model, 'gemini-3.5-flash-lite');
+
+  delete process.env.GEMINI_MODEL;
 });
 
 test('api: very long input rejected', async () => {
@@ -340,4 +339,6 @@ test('api: very long input rejected', async () => {
     )).code,
     400
   );
+
+  delete process.env.GEMINI_MODEL;
 });
