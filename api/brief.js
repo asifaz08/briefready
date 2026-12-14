@@ -39,7 +39,15 @@ module.exports = async function handler(req, res) {
 
   // API key stays in Vercel Environment Variables
   const key = process.env.GEMINI_API_KEY;
-  const model = MODEL;
+  const model = String(process.env.GEMINI_MODEL || MODEL)
+  .trim()
+  .replace(/^models\//i, '');
+
+if (!/^[A-Za-z0-9._-]+$/.test(model)) {
+  return send(res, 500, {
+    error: 'Server model configuration is invalid.'
+  });
+}
 
   if (!key) {
     return send(res, 500, {
@@ -59,7 +67,7 @@ module.exports = async function handler(req, res) {
 
   try {
     const r = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: 'POST',
         signal: ctl.signal,
