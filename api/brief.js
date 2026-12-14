@@ -37,9 +37,9 @@ module.exports = async function handler(req, res) {
   const bad = validateInput(body);
   if (bad) return send(res, 400, { error: bad });
 
-  // API key stays in Vercel Environment Variables
   const key = process.env.GEMINI_API_KEY;
-const model = MODEL;
+  const model = MODEL;
+
   if (!key) {
     return send(res, 500, {
       error: 'Server is not configured (GEMINI_API_KEY).'
@@ -84,7 +84,6 @@ const model = MODEL;
       }
     );
 
-    // Safely log Gemini errors without exposing secrets.
     if (!r.ok) {
       const errorData = await r.json().catch(() => null);
       const message =
@@ -145,7 +144,6 @@ const model = MODEL;
     const raw = parts
       .map(p => (p && p.text) || '')
       .join('')
-      .replace(/^\s*```(?:json)?|```\s*$/g, '')
       .trim();
 
     if (!raw) {
@@ -154,10 +152,23 @@ const model = MODEL;
       });
     }
 
+    // Parse JSON even if the response contains Markdown fences or extra text.
     let parsed;
 
     try {
-      parsed = JSON.parse(raw);
+      const cleaned = raw
+        .replace(/```json/gi, '')
+        .replace(/```/g, '')
+        .trim();
+
+      const start = cleaned.indexOf('{');
+      const end = cleaned.lastIndexOf('}');
+
+      if (start === -1 || end === -1 || end < start) {
+        throw new Error('No JSON object found');
+      }
+
+      parsed = JSON.parse(cleaned.slice(start, end + 1));
     } catch {
       return send(res, 502, {
         error: 'The AI returned invalid JSON. Please retry.'
